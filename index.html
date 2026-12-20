@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AISAIK SCHOOL</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+*{box-sizing:border-box;font-family:Arial,sans-serif}
+body{margin:0;background:#eee}.wrap{max-width:760px;margin:auto;padding:10px}
+.card{background:#fff;border-radius:16px;padding:20px;margin:14px 0}
+h1{font-size:30px;margin:0 0 14px;text-transform:uppercase}
+input,select,textarea,button{width:100%;padding:16px;margin:7px 0;font-size:17px;border:1px solid #777;border-radius:6px}
+button{border:0;border-radius:12px;color:#fff;font-weight:bold}
+.blue{background:#0645a8}.green{background:#07833d}.orange{background:#f57c00}
+.red{background:#e02318}.purple{background:#6a00b8}.reason{background:#fff8dc;border:2px solid #f57c00}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{background:#0645a8;color:#fff;padding:9px}td{border:1px solid #999;padding:9px;text-align:center}
+.scroll{overflow-x:auto}#clock{font-size:30px;font-weight:bold;text-align:center}.center{text-align:center}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style></head><body><div class="wrap">
+<div class="card center"><h1>AISAIK SCHOOL</h1><div id="clock"></div><div id="date"></div>
+<p id="live">Connecting realtime...</p>
+<p>G12 by 6:00 AM | G10/G11 by 6:30 AM<br>Staff 7:05-8:05 AM | Visitors 9:00 AM-4:30 PM</p></div>
+
+<div id="loginBox" class="card"><h1>Personal Login</h1>
+<select id="role"><option>Developer</option><option>Principal</option><option>Deputy</option><option selected>Guard</option></select>
+<input id="username" placeholder="Username"><input id="password" type="password" placeholder="Password">
+<button class="blue" id="loginBtn" type="button">LOGIN</button><p id="msg"></p></div>
+
+<div id="app" style="display:none"><div class="card"><h1 id="welcome"></h1>
+<div id="menu" class="menu"></div><button class="red" id="logoutBtn" type="button">LOGOUT</button></div>
+<div id="content"></div></div></div>
+
+<script>
+firebase.initializeApp({
+ apiKey:"AIzaSyDXQz964IDaeO3CptXEViYmQ79-ATdprzs",
+ authDomain:"aisaik-school.firebaseapp.com",
+ projectId:"aisaik-school",
+ storageBucket:"aisaik-school.firebasestorage.app",
+ messagingSenderId:"20290436280",
+ appId:"1:20290436280:web:c7c1d807589f6fc609884d"
+});
+var db=firebase.firestore();
+var docRef=db.collection("system").doc("data");
+var state=null,currentRole="",currentView="";
+
+function el(id){return document.getElementById(id);}
+function nowK(){return new Date(new Date().toLocaleString("en-US",{timeZone:"Africa/Nairobi"}));}
+function timeNow(){return nowK().toLocaleTimeString("en-GB",{hour12:true});}
+function tick(){var n=nowK();el("clock").textContent=n.toLocaleTimeString("en-GB",{hour12:true});
+el("date").textContent=n.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});}
+setInterval(tick,1000);tick();
+
+function defaults(){return{
+ logins:{developer:{pass:"1234",role:"Developer"},principal:{pass:"1234",role:"Principal"},deputy:{pass:"1234",role:"Deputy"},guard:{pass:"1234",role:"Guard"}},
+ students:[
+  {adm:"1001",name:"Kevin Kiprotich",grade:"12",phone:"",inn:"",out:"",status:"-",reason:"-"},
+  {adm:"1002",name:"Mary Chebet",grade:"10",phone:"",inn:"",out:"",status:"-",reason:"-"},
+  {adm:"1003",name:"Brian Langat",grade:"11",phone:"",inn:"",out:"",status:"-",reason:"-"}],
+ staff:[
+  {no:"T001",name:"Mr. Kipkoech",phone:"",type:"Teaching Staff",role:"Teacher",info:"",inn:"",out:"",status:"-",reason:"-"},
+  {no:"T002",name:"Mrs. Wanjiru",phone:"",type:"Teaching Staff",role:"Teacher",info:"",inn:"",out:"",status:"-",reason:"-"},
+  {no:"W001",name:"Mama Njeri",phone:"",type:"Non-Teaching Staff",role:"Worker",info:"",inn:"",out:"",status:"-",reason:"-"}],
+ visitors:[],duty:[]
+};}
+docRef.onSnapshot(function(snap){
+ if(!snap.exists){state=defaults();docRef.set(state);return;}
+ state=snap.data();
+ el("live").innerHTML="<b style='color:green'>● REALTIME CONNECTED</b>";
+ if(currentRole&&currentView)refresh();
+},function(e){el("live").textContent="Realtime error: "+e.message;});
+
+function load(k){return state?state[k]:[];}
+function save(k,v){state[k]=v;var u={};u[k]=v;docRef.update(u);}
+function getUsers(){return load("logins");}
+
+el("loginBtn").onclick=function(){
+ if(!state){el("msg").textContent="Wait, connecting...";return;}
+ var u=getUsers()[el("username").value.trim().toLowerCase()];
+ if(!u||u.pass!==el("password").value||u.role!==el("role").value){el("msg").textContent="Wrong login";return;}
+ sessionStorage.setItem("loggedUser",JSON.stringify(u));startApp(u);
+};
+el("logoutBtn").onclick=function(){sessionStorage.removeItem("loggedUser");location.reload();};
+
+function startApp(u){currentRole=u.role;el("loginBox").style.display="none";el("app").style.display="block";
+el("welcome").textContent=u.role+" Dashboard";buildMenu();
+if(u.role==="Guard")show("guardStudent");else if(u.role==="Deputy")show("approval");
+else if(u.role==="Principal")show("students");else show("logins");}
+function buildMenu(){var items=[];
+if(currentRole==="Guard")items=[["guardStudent","STUDENTS"],["guardTeaching","TEACHING STAFF"],["guardNonTeaching","NON-TEACHING STAFF"],["guardVisitor","VISITORS"]];
+if(currentRole==="Deputy")items=[["approval","APPROVAL WAITING"],["addStudent","ADD STUDENT"],["addStaff","ADD STAFF"],["duty","TEACHERS ON DUTY"],["students","STUDENT DASHBOARD"],["staff","STAFF DASHBOARD"],["visitors","VISITOR DASHBOARD"],["report","REPORT"]];
+if(currentRole==="Principal")items=[["students","STUDENTS"],["staff","STAFF"],["visitors","VISITORS"],["report","REPORT"]];
+if(currentRole==="Developer")items=[["logins","SET LOGINS"],["students","STUDENTS"],["staff","STAFF"],["visitors","VISITORS"],["report","REPORT"]];
+el("menu").innerHTML=items.map(function(x){return '<button type="button" class="blue" onclick="show(\''+x[0]+'\')">'+x[1]+'</button>';}).join("");}
+function show(v){currentView=v;
+if(v==="guardStudent")guardStudent();else if(v==="guardTeaching")guardStaff("Teaching Staff");
+else if(v==="guardNonTeaching")guardStaff("Non-Teaching Staff");else if(v==="guardVisitor")guardVisitor();
+else if(v==="approval")approvalView();else if(v==="addStudent")addStudentView();
+else if(v==="addStaff")addStaffView();else if(v==="duty")dutyView();
+else if(v==="students")el("content").innerHTML=studentTable(canClear());
+else if(v==="staff")el("content").innerHTML=staffTable(canClear());
+else if(v==="visitors")el("content").innerHTML=visitorTable(canClear());
+else if(v==="report")reportView();else if(v==="logins")developerView();}
+function canClear(){return currentRole==="Deputy"||currentRole==="Developer";}
+function refresh(){show(currentView);}
+
+function guardStudent(){
+ el("content").innerHTML='<div class="card"><h1>Scan Student</h1><input id="scanNo" placeholder="Admission No. only">'+
+ '<textarea id="reason" class="reason" placeholder="REASON if LATE or LEAVING EARLY"></textarea>'+
+ '<button class="blue" id="scanBtn" type="button">SCAN STUDENT</button><div id="result"></div></div>'+studentTable(false);
+ el("scanBtn").onclick=function(){var a=load("students"),x=a.find(function(p){return p.adm===el("scanNo").value.trim();});
+ if(!x){el("result").innerHTML="<b>NOT FOUND. Deputy has not added this admission.</b>";return;}
+ var n=nowK(),m=n.getHours()*60+n.getMinutes();
+ if(!x.inn){x.inn=timeNow();x.status=m>(x.grade==="12"?360:390)?"LATE":"ON TIME";}
+ else if(!x.out){x.out=timeNow();x.status="LEFT EARLY";}
+ x.reason=el("reason").value||"-";save("students",a);};
+}
+function studentTable(clear){var s=load("students");
+var h='<div class="card"><h1>Student Dashboard</h1><p>All Students '+s.length+'</p><div class="scroll"><table><tr><th>Adm</th><th>Name</th><th>Grade</th><th>Parent Phone</th><th>In</th><th>Out</th><th>Status</th><th>Reason</th></tr>';
+s.forEach(function(x){h+="<tr><td>"+x.adm+"</td><td>"+x.name+"</td><td>"+x.grade+"</td><td>"+x.phone+"</td><td>"+(x.inn||"-")+"</td><td>"+(x.out||"-")+"</td><td>"+x.status+"</td><td>"+x.reason+"</td></tr>";});
+h+='</table></div>';if(clear)h+='<button class="red" type="button" onclick="clearDay(\'students\')">Clear Students Day</button>';
+return h+"</div>";}
+
+function guardStaff(type){
+ el("content").innerHTML='<div class="card"><h1>Scan '+type+'</h1><input id="scanNo" placeholder="Staff Number only">'+
+ '<textarea id="reason" class="reason" placeholder="REASON if EARLY / LATE / LEAVING EARLY"></textarea>'+
+ '<button class="orange" id="scanBtn" type="button">SCAN '+type.toUpperCase()+'</button><div id="result"></div></div>'+staffTable(false,type);
+ el("scanBtn").onclick=function(){var a=load("staff"),x=a.find(function(p){return p.no===el("scanNo").value.trim()&&p.type===type;});
+ if(!x){el("result").innerHTML="<b>NOT FOUND. Deputy has not added this staff number.</b>";return;}
+ var n=nowK(),m=n.getHours()*60+n.getMinutes();
+ if(!x.inn){x.inn=timeNow();x.status=m<425?"EARLY ARRIVAL":m>485?"LATE":"ON TIME";}
+ else if(!x.out){x.out=timeNow();x.status="LEFT EARLY";}
+ x.reason=el("reason").value||"-";save("staff",a);};
+}
+function staffTable(clear,type){var s=load("staff").filter(function(x){return !type||x.type===type;}),d=load("duty");
+var h='<div class="card"><h1>'+(type||"Staff")+' Dashboard</h1><div class="scroll"><table><tr><th>Staff No</th><th>Name</th><th>Role</th><th>Subject/Job</th><th>Duty?</th><th>In</th><th>Out</th><th>Status</th><th>Reason</th></tr>';
+s.forEach(function(x){h+="<tr><td>"+x.no+"</td><td>"+x.name+"</td><td>"+x.role+"</td><td>"+x.info+"</td><td>"+(d.includes(x.no)?"YES":"-")+"</td><td>"+(x.inn||"-")+"</td><td>"+(x.out||"-")+"</td><td>"+x.status+"</td><td>"+x.reason+"</td></tr>";});
+h+='</table></div>';if(clear)h+='<button class="red" type="button" onclick="clearDay(\'staff\')">Clear Staff Day</button>';
+return h+"</div>";}
+
+function guardVisitor(){
+ el("content").innerHTML='<div class="card"><h1>Visitor Sign In</h1><p>9:00 AM - 4:30 PM ONLY<br>Must WAIT for Deputy Approval</p>'+
+ '<input id="vName" placeholder="Full Names"><input id="vPhone" placeholder="Phone Number"><input id="vId" placeholder="ID Number">'+
+ '<input id="vReason" placeholder="Reason for Visit"><input id="vSee" placeholder="Whom to See">'+
+ '<button class="purple" id="vBtn" type="button">SIGN IN VISITOR</button><div id="result"></div></div>'+visitorTable(false);
+ el("vBtn").onclick=function(){
+ if(!el("vName").value||!el("vPhone").value||!el("vId").value||!el("vReason").value||!el("vSee").value){el("result").innerHTML="<b>Fill all visitor details</b>";return;}
+ var a=load("visitors");a.push({name:el("vName").value,phone:el("vPhone").value,id:el("vId").value,reason:el("vReason").value,see:el("vSee").value,inn:timeNow(),out:"",status:"WAITING FOR APPROVAL"});
+ save("visitors",a);};
+}
+function visitorTable(clear){var v=load("visitors");
+var h='<div class="card"><h1>Visitor Dashboard</h1><div class="scroll"><table><tr><th>Name</th><th>Phone</th><th>ID</th><th>Reason</th><th>Whom to See</th><th>In</th><th>Out</th><th>Status</th><th>Action</th></tr>';
+v.forEach(function(x,i){h+="<tr><td>"+x.name+"</td><td>"+x.phone+"</td><td>"+x.id+"</td><td>"+x.reason+"</td><td>"+x.see+"</td><td>"+x.inn+"</td><td>"+(x.out||"-")+"</td><td>"+x.status+"</td><td>"+
+(currentRole==="Guard"&&x.status==="APPROVED"&&!x.out?'<button class="orange" type="button" onclick="visitorOut('+i+')">SIGN OUT</button>':"-")+"</td></tr>";});
+h+='</table></div>';if(clear)h+='<button class="red" type="button" onclick="save(\'visitors\',[])">Clear Visitors Day</button>';
+return h+"</div>";}
+function visitorOut(i){var v=load("visitors");v[i].out=timeNow();save("visitors",v);}
+function clearDay(k){var a=load(k);a.forEach(function(x){x.inn="";x.out="";x.status="-";x.reason="-";});save(k,a);}
+
+function approvalView(){var v=load("visitors"),w=v.filter(function(x){return x.status==="WAITING FOR APPROVAL";});
+var h='<div class="card"><h1>Approval Waiting '+w.length+'</h1>';
+if(!w.length)h+="<p>No visitor waiting for approval</p>";
+w.forEach(function(x){var i=v.indexOf(x);
+h+="<p><b>"+x.name+"</b><br>Phone: "+x.phone+"<br>ID: "+x.id+"<br>Reason: "+x.reason+"<br>Whom to see: "+x.see+"<br>In: "+x.inn+"<br><b>WAITING FOR APPROVAL</b></p>"+
+'<button class="green" type="button" onclick="approveVisitor('+i+')">APPROVE</button>'+
+'<button class="red" type="button" onclick="rejectVisitor('+i+')">REJECT</button>';});
+el("content").innerHTML=h+"</div>";}
+function approveVisitor(i){var v=load("visitors");v[i].status="APPROVED";save("visitors",v);}
+function rejectVisitor(i){var v=load("visitors");v[i].status="REJECTED";v[i].out=timeNow();save("visitors",v);}
+
+function addStudentView(){
+ el("content").innerHTML='<div class="card"><h1>Add Student</h1><input id="sAdm" placeholder="Admission Number">'+
+ '<input id="sName" placeholder="Student Full Name"><input id="sPhone" placeholder="Parent Phone Number">'+
+ '<select id="sGrade"><option value="10">Grade 10</option><option value="11">Grade 11</option><option value="12">Grade 12</option></select>'+
+ '<button class="green" id="addBtn" type="button">+ ADD STUDENT</button></div>'+studentTable(true);
+ el("addBtn").onclick=function(){var a=load("students");
+ a.push({adm:el("sAdm").value.trim(),name:el("sName").value,grade:el("sGrade").value,phone:el("sPhone").value,inn:"",out:"",status:"-",reason:"-"});
+ save("students",a);};
+}
+function addStaffView(){
+ el("content").innerHTML='<div class="card"><h1>Add Staff</h1><input id="stNo" placeholder="Staff Number">'+
+ '<input id="stName" placeholder="Full Name"><input id="stPhone" placeholder="Phone">'+
+ '<select id="stType"><option>Teaching Staff</option><option>Non-Teaching Staff</option></select>'+
+ '<select id="stRole"><option>Teacher</option><option>Worker</option><option>Guard</option><option>Cook</option><option>Cleaner</option><option>Secretary</option></select>'+
+ '<input id="stInfo" placeholder="Teacher Subjects 1-2 / Non-Teaching Job">'+
+ '<button class="orange" id="addBtn" type="button">+ ADD STAFF</button></div>'+staffTable(true);
+ el("addBtn").onclick=function(){var a=load("staff");
+ a.push({no:el("stNo").value.trim(),name:el("stName").value,phone:el("stPhone").value,type:el("stType").value,role:el("stRole").value,info:el("stInfo").value,inn:"",out:"",status:"-",reason:"-"});
+ save("staff",a);};
+}
+function dutyView(){var staff=load("staff").filter(function(x){return x.type==="Teaching Staff";}),duty=load("duty");
+el("content").innerHTML='<div class="card"><h1>Teachers on Duty</h1><p>Only Deputy issues duty</p>'+
+'<select id="dutySelect">'+staff.map(function(x){return '<option value="'+x.no+'">'+x.no+" - "+x.name+"</option>";}).join("")+'</select>'+
+'<button class="purple" id="addDuty" type="button">+ ADD TO DUTY TODAY</button>'+
+'<h1>Duty Today - '+duty.length+'</h1><p>'+(duty.length?duty.join(", "):"No duty yet")+'</p>'+
+'<button class="red" id="clearDuty" type="button">Clear All Duty</button></div>';
+el("addDuty").onclick=function(){var d=load("duty");if(!d.includes(el("dutySelect").value))d.push(el("dutySelect").value);save("duty",d);};
+el("clearDuty").onclick=function(){save("duty",[]);};}
+function reportView(){
+var s=load("students").filter(function(x){return x.status==="LATE"||x.status==="LEFT EARLY";});
+var t=load("staff").filter(function(x){return x.status==="LATE"||x.status==="LEFT EARLY";});
+var h='<div class="card"><h1>Late / Early Leave Report</h1><h3>Students</h3>';
+s.forEach(function(x){h+=x.adm+" "+x.name+" Grade "+x.grade+" "+x.status+" In "+x.inn+" Out "+x.out+" Reason: "+x.reason+"<br>";});
+h+="<h3>Staff</h3>";t.forEach(function(x){h+=x.no+" "+x.name+" "+x.status+" In "+x.inn+" Out "+x.out+" Reason: "+x.reason+"<br>";});
+h+='<button class="blue" type="button" onclick="window.print()">PRINT REPORT</button></div>';el("content").innerHTML=h;}
+function developerView(){var u=getUsers();
+el("content").innerHTML='<div class="card"><h1>Developer - Set Logins</h1>'+
+Object.keys(u).map(function(name){return '<h3>'+u[name].role+'</h3><input id="user_'+name+'" value="'+name+'"><input id="pass_'+name+'" value="'+u[name].pass+'">';}).join("")+
+'<button class="green" id="saveLogins" type="button">SAVE LOGINS</button><div id="saved"></div></div>';
+el("saveLogins").onclick=function(){var old=getUsers(),updated={};
+Object.keys(old).forEach(function(name){updated[el("user_"+name).value.trim().toLowerCase()]={role:old[name].role,pass:el("pass_"+name).value};});
+save("logins",updated);el("saved").innerHTML="<b>Logins saved</b>";};}
+
+var savedUser=sessionStorage.getItem("loggedUser");
+var wait=setInterval(function(){if(state){clearInterval(wait);if(savedUser)startApp(JSON.parse(savedUser));}},300);
+</script></body></html>
